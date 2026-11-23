@@ -253,6 +253,11 @@ button,input,select{font:inherit;color:inherit}
 .srrs-row.on .srrs-t{font-weight:700}
 .srrs-date{flex:0 0 auto;width:118px;font-size:12px;padding:3px 4px}
 .srrs-sum{display:flex;flex-wrap:wrap;gap:6px}
+.outfit{display:flex;gap:10px;align-items:flex-start;margin-top:8px;padding:8px 10px;border:1px solid rgba(255,212,94,.35);border-radius:10px;background:rgba(255,212,94,.06)}
+.outfit-i{font-size:22px;line-height:1.1}
+.outfit b{color:var(--gold)}
+.outfit-l{font-size:13px}
+.outfit-s{font-size:11px;color:var(--dim);margin-top:2px}
 </style>
 
 </head>
@@ -1239,10 +1244,31 @@ function popRange(from,to){
 }
 function popSoon(){const n=Math.floor(Date.now()/3600000)*3600000;return popRange(n,n+6*3600000)}
 function popRest(){const n=Math.floor(Date.now()/3600000)*3600000,e=new Date();e.setHours(24,0,0,0);return popRange(n,Math.max(e.getTime(),n+3600000))}
+// 上着の提案(スクリプト側の outfitFor と同じ決め方)。この先12時間の体感温度の最低値で決める
+function outfit(){
+  if(!WEATHER)return null;
+  const n=Math.floor(Date.now()/3600000)*3600000,d0=wxToday();
+  const hs=(WEATHER.hours||[]).filter(x=>x[0]>=n&&x[0]<n+12*3600000&&x[2]!=null);
+  let lo,hi,wind=0;
+  if(hs.length){lo=Math.min(...hs.map(x=>x[2]));hi=Math.max(...hs.map(x=>x[2]));wind=Math.max(...hs.map(x=>x[3]||0))}
+  else if(d0){lo=d0.min;hi=d0.max}else return null;
+  const L=lo>=24?["👕","上着いらない","半袖でOK"]:lo>=20?["👕","上着なしでOK","長袖1枚でちょうどいい"]:lo>=16?["🧥","薄手の羽織り","カーディガンやパーカーなど"]
+    :lo>=12?["🧥","軽めのジャケット","ブルゾンやトレンチコートなど"]:lo>=7?["🧥","コート","ウールのコートなど、しっかりめ"]:lo>=2?["🧥","ダウン","ダウンや厚手のコート"]:["🧣","ダウン+マフラー","ダウンに、マフラーや手袋も"];
+  const notes=[];
+  if(hi-lo>=8)notes.push("昼と夜の差が大きいので、脱ぎ着しやすく");
+  if(wind>=8)notes.push("風が強いので、風を通さない上着を");
+  if((popRange(n,n+12*3600000)||0)>=50)notes.push("雨なら撥水の上着が便利");
+  return{icon:L[0],short:L[1],long:L[2],lo:Math.round(lo),hi:Math.round(hi),feels:hs.length>0,notes};
+}
 function wxLine(){
   const d=wxToday();if(!d)return"";
   const [ic,nm]=wxInfo(d.code);
-  return `<div class="meta" style="margin-top:6px"><span>${ic} ${nm}</span><span>いま <strong class="mono">${Math.round(WEATHER.now.t)}°</strong></span><span class="mono">${Math.round(d.max)}° / ${Math.round(d.min)}°</span><span>☂ この先6時間 <strong class="mono">${popSoon()??"-"}%</strong></span>${WEATHER.place?`<span>${esc(WEATHER.place)}</span>`:""}</div>`;
+  return `<div class="meta" style="margin-top:6px"><span>${ic} ${nm}</span><span>いま <strong class="mono">${Math.round(WEATHER.now.t)}°</strong></span><span class="mono">${Math.round(d.max)}° / ${Math.round(d.min)}°</span><span>☂ この先6時間 <strong class="mono">${popSoon()??"-"}%</strong></span>${WEATHER.place?`<span>${esc(WEATHER.place)}</span>`:""}</div>${outfitLine()}`;
+}
+function outfitLine(){
+  const o=outfit();if(!o)return"";
+  return `<div class="outfit"><span class="outfit-i" aria-hidden="true">${o.icon}</span><div><b>${esc(o.short)}</b> <span class="outfit-l">${esc(o.long)}</span>
+    <div class="outfit-s"><span class="mono">${o.feels?"体感":"気温"} ${o.lo}°〜${o.hi}°</span>(この先12時間)${o.notes.length?" ・ "+o.notes.map(esc).join(" ・ "):""}</div></div></div>`;
 }
 // 今日の天気に合わせたクエスト(1日1つ)
 function wxQuest(){

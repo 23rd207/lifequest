@@ -343,7 +343,7 @@ async function getWeather(maxAgeMin, freshLoc){
     }
     if (!loc) return cache ? cache.data : null;
     const url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat.toFixed(3) + "&longitude=" + loc.lon.toFixed(3)
-      + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=precipitation_probability&timezone=auto&forecast_days=3";
+      + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=precipitation_probability,apparent_temperature,wind_speed_10m&wind_speed_unit=ms&timezone=auto&forecast_days=3";
     const r = new Request(url); r.timeoutInterval = config.runsInWidget ? 3 : 6; // ウィジェットは待たせない
     const j = await r.loadJSON();
     // 時間ごとの降水確率(この先36時間ぶん)。表示時に「いまから」を計算する
@@ -351,7 +351,7 @@ async function getWeather(maxAgeMin, freshLoc){
     const hours = [];
     if (j.hourly && j.hourly.time) j.hourly.time.forEach((t, i) => {
       const ms = Date.parse(t + ":00Z") - off; // 現地時刻 → UTCミリ秒
-      if (ms >= nowH && ms < nowH + 36 * 3600000) hours.push([ms, j.hourly.precipitation_probability[i]]);
+      if (ms >= nowH && ms < nowH + 36 * 3600000) hours.push([ms, j.hourly.precipitation_probability[i], j.hourly.apparent_temperature ? j.hourly.apparent_temperature[i] : null, j.hourly.wind_speed_10m ? j.hourly.wind_speed_10m[i] : null]); // [時刻, 降水確率, 体感温度, 風速m/s]
     });
     const data = { place: loc.place || "", at: Date.now(), hours,
       now: { t: j.current.temperature_2m, code: j.current.weather_code },
@@ -368,6 +368,30 @@ function popSoon(wx, h = 6){
   const hs = (wx.hours || []).filter(x => x[0] >= now && x[0] < now + h * 3600000 && x[1] != null);
   if (hs.length) return Math.max(...hs.map(x => x[1]));
   const d0 = (wx.days || [])[0]; return d0 && d0.pop != null ? d0.pop : null;
+}
+// 上着の提案。この先12時間の「体感温度」の最低値で決める(風・寒暖差・雨もひとこと添える)
+// 時間別の体感温度がない古いキャッシュは、その日の最低/最高気温で代用
+function outfitFor(wx){
+  if (!wx) return null;
+  const now = Math.floor(Date.now() / 3600000) * 3600000;
+  const hs = (wx.hours || []).filter(x => x[0] >= now && x[0] < now + 12 * 3600000 && x[2] != null);
+  const d0 = (wx.days || [])[0];
+  let lo, hi, wind = 0;
+  if (hs.length) { lo = Math.min(...hs.map(x => x[2])); hi = Math.max(...hs.map(x => x[2])); wind = Math.max(...hs.map(x => x[3] || 0)); }
+  else if (d0) { lo = d0.min; hi = d0.max; }
+  else return null;
+  const L = lo >= 24 ? ["👕", "上着いらない", "半袖でOK"]
+    : lo >= 20 ? ["👕", "上着なしでOK", "長袖1枚でちょうどいい"]
+    : lo >= 16 ? ["🧥", "薄手の羽織り", "カーディガンやパーカーなど"]
+    : lo >= 12 ? ["🧥", "軽めのジャケット", "ブルゾンやトレンチコートなど"]
+    : lo >= 7  ? ["🧥", "コート", "ウールのコートなど、しっかりめ"]
+    : lo >= 2  ? ["🧥", "ダウン", "ダウンや厚手のコート"]
+    :            ["🧣", "ダウン+マフラー", "ダウンに、マフラーや手袋も"];
+  const notes = [];
+  if (hi - lo >= 8) notes.push("昼と夜の差が大きいので、脱ぎ着しやすく");
+  if (wind >= 8) notes.push("風が強いので、風を通さない上着を");
+  if ((popSoon(wx, 12) || 0) >= 50) notes.push("雨なら撥水の上着が便利");
+  return { icon: L[0], short: L[1], long: L[2], lo: Math.round(lo), hi: Math.round(hi), notes };
 }
 function wxIcon(code){
   if (code === 0) return "☀️"; if (code <= 2) return "🌤"; if (code === 3) return "☁️"; if (code <= 48) return "🌫";
@@ -1119,7 +1143,8 @@ async function buildWidget(){
       if (d0) text(r, Math.round(d0.max) + "° / " + Math.round(d0.min) + "°", 12, C.dim, true);
       text(r, "☂ 6h " + (popSoon(wx) ?? "-") + "%", 12, C.cyan, true);
       r.addSpacer();
-      if (wx.place) text(r, wx.place, 11, C.dim);
+      const of = outfitFor(wx); // 地名のかわりに上着の提案
+      if (of) text(r, of.icon + " " + of.short, 11, C.gold, true); else if (wx.place) text(r, wx.place, 11, C.dim);
       w.addSpacer(8);
     }
     // デイリー
