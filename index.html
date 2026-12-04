@@ -258,6 +258,8 @@ button,input,select{font:inherit;color:inherit}
 .outfit b{color:var(--gold)}
 .outfit-l{font-size:13px}
 .outfit-s{font-size:11px;color:var(--dim);margin-top:2px}
+.evc{border-left:3px solid var(--ec);padding-left:8px}
+.cdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
 </style>
 
 </head>
@@ -722,6 +724,9 @@ window.__lqAddMonth = function(ym, list){
 };
 // 予定を書き込めるカレンダー(先頭がiPhoneの標準のカレンダー)
 const EV_CALS = Array.isArray(window.__LQ_EVCALS__) ? window.__LQ_EVCALS__ : [];
+// カレンダーごとの色(iPhoneのカレンダーアプリで決めた色)。予定の点・時刻・左の線に使う
+const CAL_COLORS = window.__LQ_CALCOLORS__ && typeof window.__LQ_CALCOLORS__==="object" ? window.__LQ_CALCOLORS__ : {};
+function evColor(e){const c=(e&&(e.color||CAL_COLORS[e.cal]))||"";return /^#[0-9a-f]{6}$/i.test(c)?c:(e&&SHIFT_RE.test((e.title||"")+" "+(e.cal||""))?"var(--gold)":"var(--c-int)")}
 const SHIFT_RE = /シフト|バイト|出勤|勤務|shift/i;
 function eventQuests(){
   if(!EVENTS)return[];
@@ -729,7 +734,7 @@ function eventQuests(){
     const shift=SHIFT_RE.test(e.title||"")||SHIFT_RE.test(e.cal||"");
     const md=multiDay(e);
     return {id:"e"+hash(String(e.id)+"|"+e.start).toString(36),t:e.title||"(タイトルなしの予定)",
-      s:shift?"body":"mind",d:shift?3:2,shift,start:e.start,end:e.end,allDay:!!e.allDay,cal:e.cal||"",
+      s:shift?"body":"mind",d:shift?3:2,shift,start:e.start,end:e.end,allDay:!!e.allDay,cal:e.cal||"",color:e.color||"",
       mkey:String(e.id)+"|"+e.start,days:md&&md.nth!==undefined&&(e.allDay||md.total>2||!/^翌/.test(md.end))?md.total:0};
   }).sort((a,b)=>(a.allDay?0:a.start)-(b.allDay?0:b.start));
 }
@@ -959,7 +964,7 @@ function soonList(days){
   const to=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1+days,DAY_START).getTime();
   const tomorrowDs=ymd(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1));
   const evs=dedupe(MONTH||[]).filter(e=>e.allDay?(ymd(new Date(e.start))>=tomorrowDs&&e.start<to):(e.start>=from&&e.start<to))
-    .map(e=>({kind:"ev",ds:ymd(new Date(e.start)),time:e.allDay?"終日":hm(e.start),title:e.title||"予定",until:multiTxt(e),shift:isShift(e),sort:e.allDay?parseYmd(ymd(new Date(e.start))).getTime():e.start}));
+    .map(e=>({kind:"ev",ds:ymd(new Date(e.start)),time:e.allDay?"終日":hm(e.start),title:e.title||"予定",until:multiTxt(e),shift:isShift(e),color:evColor(e),sort:e.allDay?parseYmd(ymd(new Date(e.start))).getTime():e.start}));
   const pays=(PAYS||[]).filter(p=>p.due&&!paidNow.has(p.id)&&ymd(new Date(p.due))>=tomorrowDs&&p.due<to)
     .map(p=>({kind:"pay",ds:ymd(new Date(p.due)),time:"支払",title:payName(p)+(p.amount?" "+yen(p.amount):""),sort:p.due+1}));
   return evs.concat(pays).sort((a,b)=>a.sort-b.sort);
@@ -972,7 +977,7 @@ function soonSection(){
   let last="",rows="";
   for(const it of items.slice(0,12)){
     if(it.ds!==last){rows+=`<li class="soon-day">${label(it.ds)}</li>`;last=it.ds}
-    rows+=`<li><span class="mono ${it.kind==="pay"?"pay":it.shift?"shift":"t"}">${it.time}</span><span>${esc(it.title)}${it.until?` <small style="color:var(--gold)">${it.until}</small>`:""}</span></li>`;
+    rows+=`<li${it.kind==="pay"?"":` class="evc" style="--ec:${it.color}"`}><span class="mono ${it.kind==="pay"?"pay":"t"}"${it.kind==="pay"?"":` style="color:${it.color}"`}>${it.time}</span><span>${esc(it.title)}${it.until?` <small style="color:var(--gold)">${it.until}</small>`:""}</span></li>`;
   }
   return `<section class="win" aria-labelledby="h-soon">
     <h2 class="win-title" id="h-soon"><b>近々の予定</b><span>これから1週間</span></h2>
@@ -1022,7 +1027,7 @@ function questRow(q,kind,now){
     right=`<button class="btn go" data-do="custom:${q.id}">達成</button>`;
   }
   const when = kind==="daily" ? `<span class="chip">${q.to?WINDOWS[q.w].n.replace(/〜.*$/,"〜"+(q.to>=24?q.to-24:q.to)+"時"):WINDOWS[q.w].n}</span>`
-    : kind==="event" ? `<span class="chip">${multiDay(q)?(q.allDay?"終日 ":hm(q.start)+" ")+multiTxt(q,today()):(q.allDay?"終日":hm(q.start)+"〜"+hm(q.end))}</span>${q.shift?`<span class="chip rew">シフト</span>`:""}${q.days?`<span class="chip">達成 ${((state.multi[q.mkey]||{}).days||[]).length}/${q.days}日</span>`:""}`
+    : kind==="event" ? `<span class="chip"><i class="cdot" style="background:${evColor(q)}" aria-hidden="true"></i>${multiDay(q)?(q.allDay?"終日 ":hm(q.start)+" ")+multiTxt(q,today()):(q.allDay?"終日":hm(q.start)+"〜"+hm(q.end))}</span>${q.shift?`<span class="chip rew">シフト</span>`:""}${q.days?`<span class="chip">達成 ${((state.multi[q.mkey]||{}).days||[]).length}/${q.days}日</span>`:""}`
     : kind==="wx" ? `<span class="chip">今日の天気</span>`
     : kind==="care" ? `<span class="chip">ケア</span>`
     : kind==="post" ? `<span class="chip">毎日</span>`
@@ -1472,6 +1477,13 @@ function eventsOn(ds){
     .sort((a,b)=>(a.allDay?0:1)-(b.allDay?0:1)||a.start-b.start);
 }
 function isShift(e){return SHIFT_RE.test(e.title||"")||SHIFT_RE.test(e.cal||"")}
+// その月に出てくるカレンダーの色の凡例
+function calLegend(Y,M){
+  const a=new Date(Y,M-1,1).getTime(),b=new Date(Y,M,1).getTime(),seen=new Map();
+  dedupe((MONTH||[]).concat(pendingEvents)).filter(e=>e.start<b&&e.end>a).forEach(e=>{const k=e.cal||"予定";if(!seen.has(k))seen.set(k,evColor(e))});
+  if(!seen.size)return `<span><i style="background:var(--c-int)"></i>予定</span>`;
+  return [...seen].map(([k,c])=>`<span><i style="background:${c}"></i>${esc(k)}</span>`).join("");
+}
 function calTab(now){
   const t=today(now);
   if(!ui.calMonth)ui.calMonth=t.slice(0,7);
@@ -1490,23 +1502,24 @@ function calTab(now){
     const cls=["day",d.getMonth()!==M-1?"out":"",ds===ymd(now)?"today":"",d.getDay()===0?"sun":d.getDay()===6?"sat":""].filter(Boolean).join(" ");
     cells.push(`<button class="${cls}" data-day="${ds}" aria-pressed="${ds===ui.calSel}" aria-label="${d.getMonth()+1}月${d.getDate()}日 予定${evs.length}件 達成${clr}件">
       <span class="n mono">${d.getDate()}</span>${clr?`<span class="clr mono">★${clr}</span>`:""}${diaryText(ds)?`<span class="dia" aria-hidden="true">✎</span>`:""}
-      <span class="dots">${evs.slice(0,4).map(e=>`<i class="dot ${isShift(e)?"shift":""}"></i>`).join("")}${payDue?`<i class="dot pay"></i>`:""}</span></button>`);
+      <span class="dots">${evs.slice(0,4).map(e=>`<i class="dot" style="background:${evColor(e)}"></i>`).join("")}${payDue?`<i class="dot pay"></i>`:""}</span></button>`);
   }
   const sel=ui.calSel, sd=parseYmd(sel), evs=eventsOn(sel), clr=state.hist[sel]||0;
   const canAdd=IN_WIDGET_APP;
   return `<section class="win" aria-labelledby="h-cal">
     <div class="cal-head"><button class="btn small" data-calnav="-1" aria-label="前の月">◀</button><b id="h-cal" class="mono">${Y}年 ${M}月${loading?` <small style="font-size:12px;color:var(--dim)">読み込み中…</small>`:""}</b><button class="btn small" data-calnav="1" aria-label="次の月">▶</button></div>
     <div class="cal">${["月","火","水","木","金","土","日"].map((w,i)=>`<span class="wd ${i===6?"sun":i===5?"sat":""}">${w}</span>`).join("")}${cells.join("")}</div>
-    <div class="legend"><span><i style="background:var(--gold)"></i>★ 達成したクエスト数</span><span><i style="background:var(--c-int)"></i>予定</span><span><i style="background:var(--gold)"></i>シフト</span>${PAYS?`<span><i style="background:var(--c-bond)"></i>支払い</span>`:""}</div>
+    <div class="legend"><span><i style="background:var(--gold)"></i>★ 達成したクエスト数</span>${calLegend(Y,M)}${PAYS?`<span><i style="background:var(--c-bond)"></i>支払い</span>`:""}</div>
     ${MONTH?"":`<p class="note" style="margin:8px 0 0">${IN_WIDGET_APP?"カレンダーを読めませんでした。iPhoneの「設定」→「Scriptable」→「カレンダー」を「フルアクセス」にしてください。":"iPhoneのカレンダーの予定は、ウィジェットから開いたときに表示されます。"}</p>`}
   </section>
   <section class="win" aria-labelledby="h-day">
     <h2 class="win-title" id="h-day"><b>${sd.getMonth()+1}月${sd.getDate()}日(${WD[sd.getDay()]})</b><span>${clr?"★ 達成 "+clr+"件":""}</span></h2>
     ${evs.length?`<ul class="evlist">${evs.map(e=>{
         const canEdit=canAdd&&!e.pending&&e.k&&e.editable!==false;
-        const body=`<span class="mono ${isShift(e)?"shift":"t"}">${e.allDay?"終日":hm(e.start)+"〜"}</span><span>${esc(e.title||"予定")}${multiDay(e)?` <small style="color:var(--gold)">${multiTxt(e,sel)}</small>`:""}${e.pending?` <small style="color:var(--dim)">(追加中)</small>`:""}${canAdd&&!e.pending&&e.editable===false?` <small style="color:var(--dim)">(このカレンダーは編集できません)</small>`:""}${canEdit?` <small style="color:var(--dim)">✎</small>`:""}</span>`;
+        const body=`<span class="mono t" style="color:${evColor(e)}">${e.allDay?"終日":hm(e.start)+"〜"}</span><span>${esc(e.title||"予定")}${multiDay(e)?` <small style="color:var(--gold)">${multiTxt(e,sel)}</small>`:""}${e.pending?` <small style="color:var(--dim)">(追加中)</small>`:""}${canAdd&&!e.pending&&e.editable===false?` <small style="color:var(--dim)">(このカレンダーは編集できません)</small>`:""}${canEdit?` <small style="color:var(--dim)">✎</small>`:""}</span>`;
         if(ui.editEv&&ui.editEv===e.k)return `<li class="evli">${eventForm(sel,e)}</li>`;
-        return canEdit?`<li class="evli"><button class="evbtn" data-evedit="${esc(e.k)}" aria-label="${esc(e.title||"予定")} を編集">${body}</button></li>`:`<li>${body}</li>`;
+        const bar=` style="--ec:${evColor(e)}"`;
+        return canEdit?`<li class="evli evc"${bar}><button class="evbtn" data-evedit="${esc(e.k)}" aria-label="${esc(e.title||"予定")}(${esc(e.cal||"")}) を編集">${body}</button></li>`:`<li class="evc"${bar}>${body}</li>`;
       }).join("")}</ul>`
       :`<div class="empty">この日の予定はありません。</div>`}
     ${(()=>{const ps=payItems().filter(p=>p.due&&ymd(new Date(p.due))===sel);return ps.length?`<p class="note" style="margin:6px 0 0;color:var(--c-bond)">この日の支払い:${ps.map(p=>esc(payName(p))+(p.amount?" "+yen(p.amount):"")).join("、")}</p>`:""})()}

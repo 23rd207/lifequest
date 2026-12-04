@@ -185,11 +185,13 @@ async function tomorrowEvents(){
 }
 // 編集・削除のために、読み込んだ予定を覚えておく(くり返し予定は日時で区別)
 const eventMap = new Map();
+// カレンダーの色(iPhoneのカレンダーアプリで決めた色)を "#rrggbb" で
+function calHex(c){ try { const h = String(c && c.color ? c.color.hex : "").replace(/^#/, ""); return /^[0-9a-f]{6}/i.test(h) ? "#" + h.slice(0, 6) : ""; } catch(e) { return ""; } }
 function mapEvent(e){
   const k = e.identifier + "|" + e.startDate.getTime();
   eventMap.set(k, e);
   return { id: e.identifier, k, title: e.title, start: e.startDate.getTime(), end: e.endDate.getTime(),
-    allDay: e.isAllDay, cal: e.calendar ? e.calendar.title : "",
+    allDay: e.isAllDay, cal: e.calendar ? e.calendar.title : "", color: calHex(e.calendar),
     editable: e.calendar ? e.calendar.allowsContentModifications !== false && !e.calendar.isSubscribed : true };
 }
 // こよみ画面用:先月の1日〜再来月の1日まで
@@ -658,7 +660,7 @@ async function openGame(){
     + ";window.__LQ_EVENTS__=" + js(events) + ";window.__LQ_MONTH__=" + js(month)
     + ";window.__LQ_MONTHRANGE__=" + js(monthRange().map(d => d.getTime()))
     + ";window.__LQ_REMS__=" + js(rems) + ";window.__LQ_REMS_ALL__=" + js(remAll) + ";window.__LQ_REMLISTS__=" + js(remCals.map(c => c.title)) + ";window.__LQ_REMINFO__=" + js(remInfo) + ";window.__LQ_WISHES__=" + js(wishes)
-    + ";window.__LQ_WISHLIST__=" + js(wishCal ? wishCal.title : "") + ";window.__LQ_EVCALS__=" + js(evCals.map(c => c.title)) + ";window.__LQ_PAYS__=" + js(pays) + ";window.__LQ_PAYLISTS__=" + js(payCals.map(c => c.title)) + ";</script>";
+    + ";window.__LQ_WISHLIST__=" + js(wishCal ? wishCal.title : "") + ";window.__LQ_EVCALS__=" + js(evCals.map(c => c.title)) + ";window.__LQ_CALCOLORS__=" + js(Object.fromEntries(evCals.map(c => [c.title, calHex(c)]))) + ";window.__LQ_PAYS__=" + js(pays) + ";window.__LQ_PAYLISTS__=" + js(payCals.map(c => c.title)) + ";</script>";
   html = html.replace("<head>", "<head>" + boot)
     // フォントの読み込みを待たずに表示する
     .replace(/<link rel="stylesheet" href="(https:\/\/fonts\.googleapis\.com[^"]+)">/, '<link rel="stylesheet" href="$1" media="print" onload="this.media=\'all\'">');
@@ -1018,6 +1020,8 @@ async function buildWidget(){
     const isDone = !!evDone[evId(e)];
     const nowIn = !e.allDay && e.start <= now.getTime() && e.end > now.getTime();
     // 時刻はバッジに。いま進行中は水色、シフトは金色
+    // 時刻バッジの左にカレンダーの色の点
+    if (e.color) { const dot = row.addStack(); dot.size = new Size(4, size + 2); dot.cornerRadius = 2; dot.backgroundColor = new Color(e.color); }
     pill(row, e.allDay ? "終日" : hm(e.start), shift ? new Color("#221a00") : nowIn ? new Color("#04202e") : C.ink,
       shift ? C.gold : nowIn ? C.cyan : C.pillBg, size - 3);
     text(row, (isDone ? "✓ " : "") + (e.title || "予定"), size, isDone ? C.dim : C.ink, !isDone && nowIn);
@@ -1074,7 +1078,7 @@ async function buildWidget(){
     for (const e of soon.slice(0, max)) {
       const row = w.addStack(); row.centerAlignContent(); row.spacing = 6;
       const tm = row.addText(dayLabel(e.start) + (e.allDay ? "" : " " + hm(e.start)));
-      tm.font = Font.mediumMonospacedSystemFont(12); tm.textColor = (SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || "")) ? C.gold : C.dim; tm.lineLimit = 1;
+      tm.font = Font.mediumMonospacedSystemFont(12); tm.textColor = e.color ? new Color(e.color) : (SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || "")) ? C.gold : C.dim; tm.lineLimit = 1;
       text(row, e.title || "予定", 14, C.ink);
       const ul = untilLabel(e); if (ul) text(row, ul, 11, C.gold);
     }
@@ -1182,7 +1186,7 @@ async function buildWidget(){
     days.forEach((d, i) => {
       const wd = d.date.getDay(), ds = ymd(d.date);
       const items = d.list.map(e => ({ time: e.allDay ? "終日" : hm(e.start), title: e.title || "予定",
-          shift: SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || ""), cont: e.start < d.date.getTime() }))
+          color: e.color, shift: SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || ""), cont: e.start < d.date.getTime() }))
         .concat(pays.filter(p => p.due && ymd(new Date(p.due)) === ds).map(p => ({ time: "支払", title: p.title, pay: true })));
       const row = w.addStack(); row.centerAlignContent(); row.spacing = 6; row.setPadding(1, 5, 1, 5);
       if (i === 0) { row.backgroundColor = C.glass; row.cornerRadius = 6; }
@@ -1193,7 +1197,7 @@ async function buildWidget(){
       if (!items.length) { text(row, "—", 11, C.dim); row.addSpacer(); return; }
       const it = items[0];
       const tm = row.addText(it.time); tm.font = Font.mediumMonospacedSystemFont(10); tm.lineLimit = 1;
-      tm.textColor = it.pay ? C.bond : it.shift ? C.gold : C.cyan;
+      tm.textColor = it.pay ? C.bond : it.color ? new Color(it.color) : it.shift ? C.gold : C.cyan;
       text(row, (it.cont ? "(続き) " : "") + it.title, 11, it.cont ? C.dim : C.ink);
       // 2件目もあれば横に薄く
       if (items[1]) text(row, "・" + (items[1].time === "終日" || items[1].pay ? "" : items[1].time + " ") + items[1].title, 10, C.dim);
@@ -1227,7 +1231,7 @@ async function buildWidget(){
       const ds = ymd(d.date);
       const dayPays = pays.filter(p => p.due && ymd(new Date(p.due)) === ds);
       const items = d.list.map(e => ({ time: e.allDay ? "終日" : hm(e.start), title: e.title || "予定",
-          shift: SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || ""), cont: e.start < d.date.getTime() }))
+          color: e.color, shift: SHIFT_RE.test(e.title || "") || SHIFT_RE.test(e.cal || ""), cont: e.start < d.date.getTime() }))
         .concat(dayPays.map(p => ({ time: "支払", title: p.title, pay: true })));
       const row = w.addStack(); row.spacing = 6; row.topAlignContent();
       // 今日の行だけ、ガラスのパネルで目立たせる
@@ -1242,7 +1246,7 @@ async function buildWidget(){
       for (const it of items.slice(0, perDay)) {
         const r = col.addStack(); r.spacing = 5; r.centerAlignContent();
         const tm = r.addText(it.time); tm.font = Font.mediumMonospacedSystemFont(family === "large" ? 12 : 11);
-        tm.textColor = it.pay ? C.bond : it.shift ? C.gold : C.cyan; tm.lineLimit = 1;
+        tm.textColor = it.pay ? C.bond : it.color ? new Color(it.color) : it.shift ? C.gold : C.cyan; tm.lineLimit = 1;
         text(r, (it.cont ? "(続き) " : "") + it.title, family === "large" ? 13 : 12, it.cont ? C.dim : C.ink);
       }
       if (items.length > perDay) text(col, "ほか" + (items.length - perDay) + "件", 10, C.dim);
