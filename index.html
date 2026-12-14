@@ -1531,9 +1531,12 @@ function calTab(now){
 function eventForm(ds,ev){
   const t2=ms=>{const d=new Date(ms);return pad(d.getHours())+":"+pad(d.getMinutes())};
   const date=ev?ymd(new Date(ev.start)):ds;
+  // 終了日:終日の予定は「最終日の翌日0時」で持っているので1ミリ秒もどして最終日にする
+  const endDate=ev?ymd(new Date(ev.allDay?Math.max(ev.start,ev.end-1):ev.end)):ds;
   return `<form class="form" id="ev-form" ${ev?'style="margin:0;border:0;padding:6px 0"':""}>
     <label for="ev-title">予定の名前<input id="ev-title" maxlength="60" placeholder="例:バイト / 歯医者" value="${ev?esc(ev.title||""):""}" required></label>
-    <label for="ev-date">日付<input id="ev-date" type="date" value="${date}" required></label>
+    <div class="row"><label for="ev-date">開始日<input id="ev-date" type="date" value="${date}" required></label><label for="ev-enddate">終了日<input id="ev-enddate" type="date" value="${endDate<date?date:endDate}" min="${date}" required></label></div>
+    <p class="note" style="margin:-4px 0 0">何日も続く予定は、終了日を後ろの日にしてください。</p>
     <label>時間${`<div class="seg"><button type="button" data-seg="evAllDay" data-v="0" aria-pressed="${!ui.evAllDay}">時間を決める</button><button type="button" data-seg="evAllDay" data-v="1" aria-pressed="${!!ui.evAllDay}">終日</button></div>`}</label>
     ${ui.evAllDay?"":`<div class="row"><label for="ev-start">開始<input id="ev-start" type="time" value="${ev&&!ev.allDay?t2(ev.start):"10:00"}" required></label><label for="ev-end">終了<input id="ev-end" type="time" value="${ev&&!ev.allDay?t2(ev.end):"11:00"}" required></label></div>`}
     ${EV_CALS.length?`<label for="ev-cal">カレンダー<select id="ev-cal">${(ev&&ev.cal&&!EV_CALS.includes(ev.cal)?[ev.cal]:[]).concat(EV_CALS).map(c=>`<option ${(ev?ev.cal===c:c===(ui.lastCal||EV_CALS[0]))?"selected":""}>${esc(c)}</option>`).join("")}</select></label>`
@@ -1642,7 +1645,7 @@ app.addEventListener("click",e=>{
     ui.calMonth=d.getFullYear()+"-"+pad(d.getMonth()+1);ui.addEvent=false;render();return}
   if(b.dataset.seg==="remDue"){ui.remDue=b.dataset.v;const t=document.getElementById("rem-title").value;render();document.getElementById("rem-title").value=t;return}
   if(b.dataset.seg==="remHigh"&&ui.editRem){ui.remHigh=b.dataset.v;b.parentElement.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));return}
-  if(b.dataset.seg==="evAllDay"){ui.evAllDay=b.dataset.v==="1";const t=document.getElementById("ev-title").value,d=document.getElementById("ev-date").value,ce=document.getElementById("ev-cal"),c=ce?ce.value:"";render();document.getElementById("ev-title").value=t;document.getElementById("ev-date").value=d;if(c&&document.getElementById("ev-cal"))document.getElementById("ev-cal").value=c;return}
+  if(b.dataset.seg==="evAllDay"){ui.evAllDay=b.dataset.v==="1";const t=document.getElementById("ev-title").value,d=document.getElementById("ev-date").value,ed=document.getElementById("ev-enddate").value,ce=document.getElementById("ev-cal"),c=ce?ce.value:"";render();document.getElementById("ev-title").value=t;document.getElementById("ev-date").value=d;document.getElementById("ev-enddate").value=ed;if(c&&document.getElementById("ev-cal"))document.getElementById("ev-cal").value=c;return}
   if(b.dataset.seg){ui[b.dataset.seg]=b.dataset.seg==="qDiff"?Number(b.dataset.v):b.dataset.v;
     b.parentElement.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));return}
   if(b.dataset.del){state.custom=state.custom.filter(c=>c.id!==b.dataset.del);save();render();return}
@@ -1716,6 +1719,8 @@ app.addEventListener("change",e=>{
   }
 });
 app.addEventListener("input",e=>{
+  // 開始日を動かしたら、終了日がそれより前にならないように
+  if(e.target.id==="ev-date"){const ed=document.getElementById("ev-enddate");if(ed&&e.target.value){ed.min=e.target.value;if(!ed.value||ed.value<e.target.value)ed.value=e.target.value}return}
   if(e.target.id!=="ev-start")return;
   const end=document.getElementById("ev-end");if(!end||!e.target.value)return;
   const[h,m]=e.target.value.split(":").map(Number);
@@ -1809,14 +1814,15 @@ app.addEventListener("submit",e=>{
   }else if(e.target.id==="ev-form"){
     const title=document.getElementById("ev-title").value.trim();if(!title)return;
     const base=parseYmd(document.getElementById("ev-date").value||ui.calSel);let start,end,allDay=!!ui.evAllDay;
+    let last=parseYmd(document.getElementById("ev-enddate").value||ymd(base));if(last<base)last=base;
     const calEl=document.getElementById("ev-cal"),cal=calEl?calEl.value:"";if(cal)ui.lastCal=cal;
-    if(allDay){start=base.getTime();end=start+864e5}
+    if(allDay){start=base.getTime();end=new Date(last.getFullYear(),last.getMonth(),last.getDate()+1).getTime()} // 最終日の翌日0時まで
     else{
       const[sh,sm]=document.getElementById("ev-start").value.split(":").map(Number);
       const[eh,em]=document.getElementById("ev-end").value.split(":").map(Number);
       start=new Date(base.getFullYear(),base.getMonth(),base.getDate(),sh,sm).getTime();
-      end=new Date(base.getFullYear(),base.getMonth(),base.getDate(),eh,em).getTime();
-      if(end<=start)end+=864e5; // 日をまたぐシフト
+      end=new Date(last.getFullYear(),last.getMonth(),last.getDate(),eh,em).getTime();
+      if(end<=start)end+=864e5; // 同じ日で終了が開始より前=日をまたぐシフト
     }
     if(ui.editEv){
       const e=(MONTH||[]).find(x=>x.k===ui.editEv);

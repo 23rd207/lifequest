@@ -755,7 +755,7 @@ async function openGame(){
             ev.title = String(op.title || ev.title);
             ev.isAllDay = !!op.allDay;
             ev.startDate = new Date(op.start);
-            ev.endDate = new Date(op.allDay ? op.start + 86399000 : op.end);
+            ev.endDate = new Date(op.allDay ? Math.max(op.start + 86399000, op.end - 1000) : op.end); // 終日は最終日の23:59:59まで
             if (op.cal && ev.calendar && ev.calendar.title !== op.cal) { const c = evCals.find(x => x.title === op.cal); if (c) ev.calendar = c; }
             ev.save();
             added = true;
@@ -768,7 +768,7 @@ async function openGame(){
           ev.title = String(op.title || "予定");
           ev.isAllDay = !!op.allDay;
           ev.startDate = new Date(op.start);
-          ev.endDate = new Date(op.allDay ? op.start + 86399000 : op.end);
+          ev.endDate = new Date(op.allDay ? Math.max(op.start + 86399000, op.end - 1000) : op.end); // 終日は最終日の23:59:59まで
           ev.calendar = await findEvCal(op.cal);
           ev.save();
           added = true;
